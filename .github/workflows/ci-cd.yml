@@ -56,7 +56,6 @@ jobs:
       - name: SonarQube scan
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: echo "Token length: ${#SONAR_TOKEN}"
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
         run: |
           : "${SONAR_TOKEN:?SONAR_TOKEN secret is empty or not available to this job}"
@@ -71,7 +70,10 @@ jobs:
             -Dsonar.exclusions="vendor/**,node_modules/**,storage/**,bootstrap/cache/**" \
             -Dsonar.host.url="${SONAR_HOST_URL}" \
             -Dsonar.login="${SONAR_TOKEN}"
-          
+      - name: Check token length
+        run: echo "Token length: ${#SONAR_TOKEN}"
+        
+        
       - name: Build image
         run: docker build -t "${IMAGE_NAME}:${TAG}" ./project1-php-backend-develop
 
