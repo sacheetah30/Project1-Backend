@@ -1,5 +1,5 @@
 name: CI/CD - project1-php-backend
-
+ 
 on:
   push:
     branches: [develop, staging, main]
@@ -23,11 +23,11 @@ on:
         type: choice
         options: ["0", "1"]
         default: "0"
-
+ 
 concurrency:
   group: ci-cd-${{ github.ref }}
   cancel-in-progress: false
-
+ 
 env:
   IMAGE_NAME: ${{ vars.DOCKERHUB_USER }}/project1-php-backend
   SONAR_PROJECT: project1-php-backend
@@ -35,24 +35,31 @@ env:
   TRIVY_EXIT_CODE: ${{ inputs.trivy_exit_code || '0' }}
   # Push to main deploys automatically; manual runs deploy only when asked.
   DEPLOY: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.action == 'Build and Deploy' }}
-
+ 
 jobs:
   build-and-deploy:
     # Runs on YOUR machine (the Swarm manager that also hosts SonarQube),
     # so it can reach http://127.0.0.1:9000 and `docker service update`.
     runs-on: [self-hosted, linux]
-
+ 
     steps:
       - name: Checkout
         uses: actions/checkout@v4   # uses the built-in GITHUB_TOKEN, no PAT needed
-
+ 
       - name: Compute image tag
         run: |
           TAG="${{ inputs.image_tag }}"
           TAG="$(echo "${TAG:-${GITHUB_SHA::7}}" | xargs)"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "Image: ${IMAGE_NAME}:${TAG}"
-
+ 
+      # Temporary: prints only the length, never the token. Remove once the scan works.
+      - name: Check token
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          echo "Token length: ${#SONAR_TOKEN}"
+ 
       - name: SonarQube scan
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -60,7 +67,7 @@ jobs:
         run: |
           : "${SONAR_TOKEN:?SONAR_TOKEN secret is empty or not available to this job}"
           : "${SONAR_HOST_URL:?SONAR_HOST_URL variable is empty}"
-
+ 
           docker run --rm \
             --network host \
             -v "$PWD/project1-php-backend-develop:/usr/src" -w /usr/src \
@@ -70,13 +77,10 @@ jobs:
             -Dsonar.exclusions="vendor/**,node_modules/**,storage/**,bootstrap/cache/**" \
             -Dsonar.host.url="${SONAR_HOST_URL}" \
             -Dsonar.login="${SONAR_TOKEN}"
-      - name: Check token length
-        run: echo "Token length: ${#SONAR_TOKEN}"
-        
-        
+ 
       - name: Build image
         run: docker build -t "${IMAGE_NAME}:${TAG}" ./project1-php-backend-develop
-
+ 
       - name: Trivy scan
         run: |
           docker run --rm \
@@ -86,16 +90,16 @@ jobs:
             --severity HIGH,CRITICAL \
             --exit-code "${TRIVY_EXIT_CODE}" \
             "${IMAGE_NAME}:${TAG}"
-
+ 
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
           username: ${{ vars.DOCKERHUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
+ 
       - name: Push image
         run: docker push "${IMAGE_NAME}:${TAG}"
-
+ 
       - name: Deploy to Swarm
         if: env.DEPLOY == 'true'
         run: |
@@ -103,11 +107,11 @@ jobs:
             --with-registry-auth \
             --image "${IMAGE_NAME}:${TAG}" \
             "${SWARM_SERVICE}"
-
+ 
       - name: Remove local image
         if: success()
         run: docker rmi -f "${IMAGE_NAME}:${TAG}" || true
-
+ 
       - name: Docker logout
         if: always()
         run: docker logout || true
